@@ -958,6 +958,7 @@
   let gameOverPhase = "final";
   let highScores = [];        // cached global top-10, refreshed on load and after every death
   let highScoresError = false; // last fetch/submit to the shared store failed - shown as a small note, never blocks play
+  let highScoresTooSoon = false; // the leaderboard turned the score away: too soon after this player's last one
   let initialsChars = ["A", "A", "A"];
   let initialsSlot = 0;
   let lastQualifyingEntry = null; // the entry this life just added, so it can be highlighted in the list
@@ -988,6 +989,7 @@
           .slice(0, LEADERBOARD_SIZE);
       }
       highScoresError = false;
+      highScoresTooSoon = false;
     } catch (e) {
       highScoresError = true;
     }
@@ -1003,6 +1005,7 @@
   // an unauthenticated shared bin a rare lost update is still possible
   // (acceptable for a casual hobby leaderboard).
   async function submitHighScore(entry) {
+    highScoresTooSoon = false;
     const merged = highScores.concat([entry]).sort((a, b) => b.score - a.score).slice(0, LEADERBOARD_SIZE);
     try {
       // The leaderboard service checks and saves this one entry, then replies with the new top 10.
@@ -1011,6 +1014,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(entry)
       });
+      if (resp.status === 429) { highScoresTooSoon = true; highScoresError = false; return; } // not saved: too soon after the last score (board left as it was)
       if (!resp.ok) throw new Error("bad status " + resp.status);
       const data = await lbReadJson(resp);
       highScores = Array.isArray(data)
@@ -1824,7 +1828,7 @@
 
     ctx.font = "bold 13px -apple-system, BlinkMacSystemFont, sans-serif";
     ctx.fillStyle = "#8ea0bd";
-    ctx.fillText("GLOBAL TOP " + LEADERBOARD_SIZE + (highScoresError ? "  (offline - showing last known)" : ""), W / 2, y);
+    ctx.fillText("GLOBAL TOP " + LEADERBOARD_SIZE + (highScoresError ? "  (offline - showing last known)" : highScoresTooSoon ? "  (score not saved - too soon after your last one)" : ""), W / 2, y);
     y += 18;
 
     ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, monospace";
