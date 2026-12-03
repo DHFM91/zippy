@@ -961,6 +961,10 @@
   let highScoresTooSoon = false; // the leaderboard turned the score away: too soon after this player's last one
   let initialsChars = ["A", "A", "A"];
   let initialsSlot = 0;
+  let initialsFlagged = false; // the entered initials were refused as inappropriate - shown on the entry screen until a letter changes
+  // Blocked initials: refused at entry so the player can pick something else. Same list in every game and on the server.
+  const BLOCKED_INITIALS = new Set(("ASS AZZ BCH CNT COK CLT CUM DCK DIC DIK DIX FAG FAP FCK FGT FKN FKU FUC FUK FUQ FUX GAY HOE JAP JIZ JZZ " +
+    "KKK KNT KYK KYS NGA NGR NIG NIP NZI PNS POS SEX SHT SUK SUX TIT TTS VAG WOP WTF XXX").split(" "));
   let lastQualifyingEntry = null; // the entry this life just added, so it can be highlighted in the list
 
   async function fetchWithTimeout(url, options) {
@@ -1014,6 +1018,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(entry)
       });
+      if (resp.status === 422) { initialsFlagged = true; highScoresError = false; return; } // refused as inappropriate: back to initials entry
       if (resp.status === 429) { highScoresTooSoon = true; highScoresError = false; return; } // not saved: too soon after the last score (board left as it was)
       if (!resp.ok) throw new Error("bad status " + resp.status);
       const data = await lbReadJson(resp);
@@ -1242,6 +1247,7 @@
     let idx = initialsChars[initialsSlot].charCodeAt(0) - A;
     idx = (idx + dir + 26) % 26;
     initialsChars[initialsSlot] = String.fromCharCode(A + idx);
+    initialsFlagged = false;
   }
 
   function moveInitialsSlot(dir) {
@@ -1258,12 +1264,21 @@
   }
 
   async function finalizeHighScore() {
-    const entry = { initials: initialsChars.join(""), score: Math.round(score) };
+    const entry = { initials: initialsChars.join("").toUpperCase(), score: Math.round(score) };
+    if (BLOCKED_INITIALS.has(entry.initials)) { initialsFlagged = true; initialsSlot = 2; return; } // stay on entry, letters kept
+    initialsFlagged = false;
     lastQualifyingEntry = entry;
     gameOverPhase = "submitting";
     updateJoyUiForState();
     await submitHighScore(entry);
     if (!gameOver) return; // player somehow already moved on - don't stomp new state
+    if (initialsFlagged) { // the server refused the initials: back to entry, letters kept
+      lastQualifyingEntry = null;
+      initialsSlot = 2;
+      gameOverPhase = "enterInitials";
+      updateJoyUiForState();
+      return;
+    }
     gameOverPhase = "final";
     updateJoyUiForState();
   }
@@ -1816,6 +1831,12 @@
     ctx.fillText("W/S or drag up/down: change letter · A/D or drag left/right: move", W / 2, y);
     y += 20;
     ctx.fillText("SPACE or tap: confirm letter, then confirm again to save", W / 2, y);
+    if (initialsFlagged) {
+      y += 26;
+      ctx.fillStyle = "#f87171";
+      ctx.font = "bold 14px -apple-system, BlinkMacSystemFont, sans-serif";
+      ctx.fillText("Flagged as potentially inappropriate", W / 2, y);
+    }
   }
 
   // Settled game-over screen: stats plus the live global top-10 board.
@@ -2107,6 +2128,7 @@
             gameOverPhase = "enterInitials";
             initialsChars = ["A", "A", "A"];
             initialsSlot = 0;
+            initialsFlagged = false;
           } else {
             gameOverPhase = "final";
           }
